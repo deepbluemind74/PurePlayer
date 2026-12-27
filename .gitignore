@@ -1,0 +1,40 @@
+# Build artifacts & compiled binaries
+build/
+pure/
+*.dll
+*.exe
+*.obj
+*.o
+*.a
+*.lib
+*.exp
+*.pdb
+*.ilk
+*.map
+*.def.bak
+
+# Upstream third-party source trees (cloned/downloaded separately before building)
+FFmpeg/
+mpv/
+rubberband/
+
+# Test & runtime scratch files
+*.bmp
+*.png
+*.mp4
+*.mkv
+*.wav
+*.flac
+*.log
+*.ffconcat
+*.cache
+__pycache__/
+*.pyc
+
+# Editor / OS clutter
+.vscode/
+.vs/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
