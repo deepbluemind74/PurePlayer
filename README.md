@@ -137,6 +137,9 @@ PurePlayer/
 ### Build Commands
 
 ```powershell
+# Interactive all-in-one setup & build wizard (checks, downloads missing tools/sources with confirmation & compiles):
+powershell -ExecutionPolicy Bypass -File setup-and-build.ps1
+
 # Release build -> produces build\PurePlayer.dll (~59.8 MB, 210 exports, 0 external DLLs)
 powershell -ExecutionPolicy Bypass -File build.ps1
 

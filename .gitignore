@@ -13,10 +13,13 @@ pure/
 *.map
 *.def.bak
 
-# Upstream third-party source trees (cloned/downloaded separately before building)
+# Upstream third-party source trees & all-in-one setup folders
 FFmpeg/
 mpv/
 rubberband/
+tools/
+deps/
+downloads/
 
 # Test & runtime scratch files
 *.bmp

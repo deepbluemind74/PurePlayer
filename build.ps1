@@ -16,21 +16,89 @@ param(
     [switch]$RebuildRubberband,
     [switch]$RebuildFFmpeg,
     [switch]$RebuildLua,
-    [string]$OutDir = ''
+    [string]$OutDir    = '',
+    [string]$FasmExe   = '',
+    [string]$NasmDir   = '',
+    [string]$LuaSrcDir = '',
+    [string]$MsysRoot  = '',
+    [string]$FfSrcDir  = '',
+    [string]$RbSrcDir  = ''
 )
 
 $ErrorActionPreference = 'Stop'
 
+function Convert-ToMsysPath([string]$WinPath) {
+    $full = [System.IO.Path]::GetFullPath($WinPath)
+    return ($full -replace '^([A-Za-z]):', { '/' + $_.Groups[1].Value.ToLower() }) -replace '\\', '/'
+}
+
 $Root      = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ParentDir = Split-Path -Parent $Root
-$FasmExe   = 'D:\Assembler\fasmw17335\FASM.EXE'
-$NasmDir   = 'D:\Assembler\nasm-3.02'
-$LuaSrcDir = 'D:\Assembler\lua-5.5.1\src'
-$GxxDir    = 'C:\msys64\ucrt64\bin'
-$MsysInc   = 'C:\msys64\ucrt64\include'
 
-$FfSrcDir = if (Test-Path (Join-Path $Root 'FFmpeg\configure')) { Join-Path $Root 'FFmpeg' } else { Join-Path $ParentDir 'FFmpeg' }
-$RbSrcDir = if (Test-Path (Join-Path $Root 'rubberband\single\RubberBandSingle.cpp')) { Join-Path $Root 'rubberband' } else { Join-Path $ParentDir 'rubberband' }
+# Auto-discover portable all-in-one workspace layout first (tools\ & deps\), then system/local defaults
+if (-not $FasmExe) {
+    $cands = @(
+        (Join-Path $Root 'tools\fasm\FASM.EXE'),
+        (Join-Path $Root 'tools\fasmw17335\FASM.EXE'),
+        'D:\Assembler\fasmw17335\FASM.EXE'
+    )
+    $FasmExe = ($cands | Where-Object { Test-Path $_ } | Select-Object -First 1)
+    if (-not $FasmExe) { $FasmExe = 'D:\Assembler\fasmw17335\FASM.EXE' }
+}
+
+if (-not $NasmDir) {
+    $cands = @(
+        (Join-Path $Root 'tools\nasm'),
+        (Join-Path $Root 'tools\nasm-3.02'),
+        'D:\Assembler\nasm-3.02'
+    )
+    $NasmDir = ($cands | Where-Object { Test-Path (Join-Path $_ 'nasm.exe') } | Select-Object -First 1)
+    if (-not $NasmDir) { $NasmDir = 'D:\Assembler\nasm-3.02' }
+}
+
+if (-not $LuaSrcDir) {
+    $cands = @(
+        (Join-Path $Root 'deps\lua-5.5.1\src'),
+        (Join-Path $Root 'lua-5.5.1\src'),
+        'D:\Assembler\lua-5.5.1\src'
+    )
+    $LuaSrcDir = ($cands | Where-Object { Test-Path (Join-Path $_ 'lua.h') } | Select-Object -First 1)
+    if (-not $LuaSrcDir) { $LuaSrcDir = 'D:\Assembler\lua-5.5.1\src' }
+}
+
+if (-not $MsysRoot) {
+    $cands = @(
+        (Join-Path $Root 'tools\msys64'),
+        'C:\msys64'
+    )
+    $MsysRoot = ($cands | Where-Object { Test-Path (Join-Path $_ 'ucrt64\bin\g++.exe') } | Select-Object -First 1)
+    if (-not $MsysRoot) { $MsysRoot = 'C:\msys64' }
+}
+
+$GxxDir  = Join-Path $MsysRoot 'ucrt64\bin'
+$MsysInc = Join-Path $MsysRoot 'ucrt64\include'
+$MsysLib = Join-Path $MsysRoot 'ucrt64\lib'
+$MsysBash = Join-Path $MsysRoot 'usr\bin\bash.exe'
+
+if (-not $FfSrcDir) {
+    $cands = @(
+        (Join-Path $Root 'deps\FFmpeg'),
+        (Join-Path $Root 'FFmpeg'),
+        (Join-Path $ParentDir 'FFmpeg')
+    )
+    $FfSrcDir = ($cands | Where-Object { Test-Path (Join-Path $_ 'configure') } | Select-Object -First 1)
+    if (-not $FfSrcDir) { $FfSrcDir = Join-Path $Root 'FFmpeg' }
+}
+
+if (-not $RbSrcDir) {
+    $cands = @(
+        (Join-Path $Root 'deps\rubberband'),
+        (Join-Path $Root 'rubberband'),
+        (Join-Path $ParentDir 'rubberband')
+    )
+    $RbSrcDir = ($cands | Where-Object { Test-Path (Join-Path $_ 'single\RubberBandSingle.cpp') } | Select-Object -First 1)
+    if (-not $RbSrcDir) { $RbSrcDir = Join-Path $Root 'rubberband' }
+}
 
 if (-not (Test-Path $FasmExe)) { throw "FASM not found at $FasmExe" }
 if (-not (Test-Path (Join-Path $GxxDir 'g++.exe'))) { throw "MSYS2 UCRT64 g++ not found in $GxxDir" }
@@ -72,11 +140,16 @@ $FfIncDir = Join-Path $FfInstDir 'include'
 $FfLibDir = Join-Path $FfInstDir 'lib'
 
 if ($RebuildFFmpeg -or -not (Test-Path (Join-Path $FfLibDir 'libavfilter.a'))) {
-    Write-Host '[0/6] Building static FFmpeg 9.1 (libdav1d + libbluray + spdif + libavfilter + D3D11VA + NASM 3.02)...'
-    $ffBuildMsys = ($BuildDir -replace '^([A-Za-z]):', { '/' + $_.Groups[1].Value.ToLower() }) -replace '\\', '/'
-    $ffSrcMsys   = ($FfSrcDir -replace '^([A-Za-z]):', { '/' + $_.Groups[1].Value.ToLower() }) -replace '\\', '/'
-    $ffCmd = "export PATH=/d/Assembler/nasm-3.02:/c/msys64/ucrt64/bin:/c/msys64/usr/bin:`$PATH; export PKG_CONFIG_PATH=/c/msys64/ucrt64/lib/pkgconfig; export MSYSTEM=UCRT64; mkdir -p $ffBuildMsys/ffmpeg_build $ffBuildMsys/ffmpeg_install && cd $ffBuildMsys/ffmpeg_build && $ffSrcMsys/configure --prefix=$ffBuildMsys/ffmpeg_install --arch=x86_64 --target-os=mingw32 --enable-static --disable-shared --disable-programs --disable-doc --disable-debug --disable-avdevice --enable-avfilter --disable-encoders --enable-encoder=mpeg4,mjpeg,png,ffv1,rawvideo,h264_nvenc,hevc_nvenc,aac,flac,pcm_s16le,pcm_f32le,opus,alac,srt,ass,subrip --disable-muxers --enable-muxer=spdif,mp4,matroska,webm,mov,avi,wav,flac,adts,mpegts,ogg,image2,rawvideo,null --disable-indevs --disable-outdevs --disable-autodetect --enable-w32threads --enable-zlib --enable-bzlib --enable-schannel --enable-d3d11va --enable-dxva2 --enable-ffnvcodec --enable-nvdec --enable-cuvid --enable-vulkan --enable-network --enable-libdav1d --enable-libbluray --extra-cflags='-O2 -DNDEBUG' && make -j`$(nproc) && make install"
-    $ffCmd | & 'C:\msys64\usr\bin\bash.exe' -s
+    if (-not (Test-Path (Join-Path $FfSrcDir 'configure'))) { throw "FFmpeg sources not found at $FfSrcDir" }
+    Write-Host '[0/6] Building static FFmpeg 9.1 (libdav1d + libbluray + spdif + libavfilter + Multi-HWDEC + Encoders + NASM 3.02)...'
+    $ffBuildMsys = Convert-ToMsysPath $BuildDir
+    $ffSrcMsys   = Convert-ToMsysPath $FfSrcDir
+    $nasmMsys    = Convert-ToMsysPath $NasmDir
+    $msysUcrtBin = Convert-ToMsysPath $GxxDir
+    $msysUsrBin  = Convert-ToMsysPath (Join-Path $MsysRoot 'usr\bin')
+    $msysPkgCfg  = Convert-ToMsysPath (Join-Path $MsysLib 'pkgconfig')
+    $ffCmd = "export PATH=${nasmMsys}:${msysUcrtBin}:${msysUsrBin}:`$PATH; export PKG_CONFIG_PATH=${msysPkgCfg}; export MSYSTEM=UCRT64; mkdir -p $ffBuildMsys/ffmpeg_build $ffBuildMsys/ffmpeg_install && cd $ffBuildMsys/ffmpeg_build && $ffSrcMsys/configure --prefix=$ffBuildMsys/ffmpeg_install --arch=x86_64 --target-os=mingw32 --enable-static --disable-shared --disable-programs --disable-doc --disable-debug --disable-avdevice --enable-avfilter --disable-encoders --enable-encoder=mpeg4,mjpeg,png,ffv1,rawvideo,h264_nvenc,hevc_nvenc,aac,flac,pcm_s16le,pcm_f32le,opus,alac,srt,ass,subrip --disable-muxers --enable-muxer=spdif,mp4,matroska,webm,mov,avi,wav,flac,adts,mpegts,ogg,image2,rawvideo,null --disable-indevs --disable-outdevs --disable-autodetect --enable-w32threads --enable-zlib --enable-bzlib --enable-schannel --enable-d3d11va --enable-dxva2 --enable-ffnvcodec --enable-nvdec --enable-cuvid --enable-vulkan --enable-network --enable-libdav1d --enable-libbluray --extra-cflags='-O2 -DNDEBUG' && make -j`$(nproc) && make install"
+    $ffCmd | & $MsysBash -s
     if ($LASTEXITCODE -ne 0) { throw 'FFmpeg static build failed!' }
 }
 
@@ -137,7 +210,7 @@ if ($RebuildRubberband -or -not (Test-Path $RbObj)) {
 $CleanLibDir = Join-Path $BuildDir 'clean_libs'
 New-Item -ItemType Directory -Force -Path $CleanLibDir | Out-Null
 foreach ($libName in @('libplacebo.a','libdvdnav.a','libdvdread.a','libdvdcss.a','libbluray.a','libdav1d.a')) {
-    $srcLib = Join-Path 'C:\msys64\ucrt64\lib' $libName
+    $srcLib = Join-Path $MsysLib $libName
     $dstLib = Join-Path $CleanLibDir $libName
     if ((Test-Path $srcLib) -and -not (Test-Path $dstLib)) {
         & objcopy --remove-section=.drectve $srcLib $dstLib
