@@ -1,30 +1,32 @@
-# =============================================================================
-# PurePlayer.dll - Interaktives All-in-One Setup- & Build-Skript (Windows x64)
+﻿# =============================================================================
+# PurePlayer.dll - Interactive All-in-One Setup & Build Wizard (Windows x64)
+# Supports English (-Lang en) and German (-Lang de), or interactive selection.
 #
-# Was dieses Skript macht:
-#   1. Prueft systematisch alle benoetigten Tools, Bibliotheken und Quellcodes
-#   2. Laedt fehlende Komponenten (nach individueller Bestaetigung!) automatisch
-#      aus dem Internet herunter und legt ALLES geordnet in EINEM Sammelordner ab:
+# What this script does:
+#   1. Audits all required build tools, static libraries, and upstream sources
+#   2. Downloads missing components (after explicit confirmation at EVERY step!)
+#      into ONE self-contained workspace folder:
 #         <WorkspaceDir>\
-#           ├── build.ps1, src\, include\, docs\      (PurePlayer Quellcode)
-#           ├── tools\fasm\                           (FASM 1.73.35 x64)
-#           ├── tools\nasm\                           (NASM 3.02 win64)
-#           ├── tools\msys64\                         (Portables MSYS2 UCRT64 + 20 Libs)
-#           ├── deps\lua-5.5.1\                       (Lua 5.5.1 Quellcode)
-#           ├── deps\FFmpeg\                          (FFmpeg 9.1 Quellcode)
-#           ├── deps\rubberband\                      (Rubber Band v4.0 Quellcode)
-#           └── build\PurePlayer.dll                  (Fertige Standalone-DLL!)
-#   3. Fragt bei JEDEM einzelnen Schritt ausdruecklich um Bestaetigung [J/n]!
-#   4. Kompiliert abschliessend nach Bestaetigung alles zu PurePlayer.dll und
-#      prueft Export-Hygiene (210/210) sowie 0 externe Nicht-Windows-DLLs.
+#           ├── build.ps1, setup-and-build.ps1, src\, include\, docs\
+#           ├── tools\fasm\        (FASM 1.73.35 x64)
+#           ├── tools\nasm\        (NASM 3.02 win64)
+#           ├── tools\msys64\      (Portable MSYS2 UCRT64 + 20 static dev libs)
+#           ├── deps\lua-5.5.1\    (Lua 5.5.1 C sources)
+#           ├── deps\FFmpeg\       (FFmpeg 9.1 source tree)
+#           ├── deps\rubberband\   (Rubber Band v4.0 source tree)
+#           └── build\PurePlayer.dll
+#   3. Compiles PurePlayer.dll after confirmation and verifies exact exports
+#      (210/210) and zero external non-Windows DLL dependencies.
 #
-# Verwendung:
+# Usage:
 #   powershell -ExecutionPolicy Bypass -File setup-and-build.ps1
-#   powershell -ExecutionPolicy Bypass -File setup-and-build.ps1 -WorkspaceDir D:\PurePlayer-AllInOne
-#   powershell -ExecutionPolicy Bypass -File setup-and-build.ps1 -CheckOnly
+#   powershell -ExecutionPolicy Bypass -File setup-and-build.ps1 -Lang en -WorkspaceDir D:\PurePlayer-AllInOne
+#   powershell -ExecutionPolicy Bypass -File setup-and-build.ps1 -Lang de -CheckOnly
 # =============================================================================
 param(
     [string]$WorkspaceDir = '',
+    [ValidateSet('', 'en', 'de')]
+    [string]$Lang = '',
     [switch]$CheckOnly
 )
 
@@ -33,9 +35,8 @@ $ErrorActionPreference = 'Stop'
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 
-# Offizielle Download-URLs
+# Official upstream URLs
 $UrlPurePlayerZip = 'https://github.com/deepbluemind74/PurePlayer/archive/refs/heads/main.zip'
-$UrlPurePlayerGit = 'https://github.com/deepbluemind74/PurePlayer.git'
 $UrlFasmZip       = 'https://flatassembler.net/fasmw17335.zip'
 $UrlNasmZip       = 'https://www.nasm.us/pub/nasm/releasebuilds/3.02/win64/nasm-3.02-win64.zip'
 $UrlLuaTarGz      = 'https://www.lua.org/ftp/lua-5.5.1.tar.gz'
@@ -70,7 +71,28 @@ $MsysPackages = @(
 )
 
 # =============================================================================
-# Hilfsfunktionen (UI, Bestaetigung, Downloads, Entpacken)
+# Language Selection (EN / DE)
+# =============================================================================
+if (-not $Lang) {
+    if ($CheckOnly) {
+        $Lang = 'en'
+    } else {
+        Write-Host ''
+        Write-Host 'Select language / Sprache waehlen:' -ForegroundColor Cyan
+        Write-Host '  [1] English (Default)'
+        Write-Host '  [2] Deutsch'
+        $pick = Read-Host 'Choice / Auswahl [Enter = 1]'
+        $Lang = if ($pick.Trim() -in @('2', 'de', 'deutsch')) { 'de' } else { 'en' }
+    }
+}
+$IsDe = ($Lang -eq 'de')
+
+function T([string]$En, [string]$De) {
+    if ($IsDe) { return $De } else { return $En }
+}
+
+# =============================================================================
+# Helpers (UI, Confirmation, Downloads, Extraction)
 # =============================================================================
 function Write-Banner([string]$Title) {
     Write-Host ''
@@ -86,21 +108,25 @@ function Write-StepHeader([int]$Step, [int]$Total, [string]$Title) {
 }
 
 function Confirm-Action([string]$Question, [bool]$DefaultYes = $true) {
-    $hint = if ($DefaultYes) { '[J/n]' } else { '[j/N]' }
+    $hint = if ($IsDe) {
+        if ($DefaultYes) { '[J/n]' } else { '[j/N]' }
+    } else {
+        if ($DefaultYes) { '[Y/n]' } else { '[y/N]' }
+    }
     while ($true) {
         $ans = Read-Host "$Question $hint"
         if ([string]::IsNullOrWhiteSpace($ans)) { return $DefaultYes }
         $a = $ans.Trim().ToLower()
-        if ($a -in @('j', 'ja', 'y', 'yes')) { return $true }
-        if ($a -in @('n', 'nein', 'no'))     { return $false }
-        Write-Host '  Bitte mit J (Ja) oder N (Nein) antworten.' -ForegroundColor DarkYellow
+        if ($a -in @('y', 'yes', 'j', 'ja')) { return $true }
+        if ($a -in @('n', 'no', 'nein'))     { return $false }
+        Write-Host (T '  Please answer Y (Yes) or N (No).' '  Bitte mit J (Ja) oder N (Nein) antworten.') -ForegroundColor DarkYellow
     }
 }
 
 function Download-File([string]$Url, [string]$DestFile, [string]$Label) {
     $dir = Split-Path -Parent $DestFile
     if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
-    Write-Host "  -> Lade $Label herunter..." -ForegroundColor Cyan
+    Write-Host (T "  -> Downloading $Label..." "  -> Lade $Label herunter...") -ForegroundColor Cyan
     Write-Host "     URL: $Url" -ForegroundColor DarkGray
     $oldPref = $ProgressPreference
     $ProgressPreference = 'Continue'
@@ -110,7 +136,7 @@ function Download-File([string]$Url, [string]$DestFile, [string]$Label) {
         $ProgressPreference = $oldPref
     }
     $mb = [math]::Round((Get-Item $DestFile).Length / 1MB, 2)
-    Write-Host "  -> Fertig: $DestFile ($mb MB)" -ForegroundColor Green
+    Write-Host (T "  -> Done: $DestFile ($mb MB)" "  -> Fertig: $DestFile ($mb MB)") -ForegroundColor Green
 }
 
 function Expand-SingleRootZip([string]$ZipPath, [string]$TargetDir) {
@@ -140,15 +166,10 @@ function Get-MissingMsysPackages([string]$MsysRootPath) {
     return $missing
 }
 
-function Convert-ToMsysPath([string]$WinPath) {
-    $full = [System.IO.Path]::GetFullPath($WinPath)
-    return ($full -replace '^([A-Za-z]):', { '/' + $_.Groups[1].Value.ToLower() }) -replace '\\', '/'
-}
-
 # =============================================================================
-# START & ZIELORDNER FESTLEGEN
+# START & SELECT UNIFIED WORKSPACE FOLDER
 # =============================================================================
-Write-Banner 'PurePlayer.dll - All-in-One Setup, Dependency-Check & Compiler'
+Write-Banner (T 'PurePlayer.dll - All-in-One Setup, Dependency Check & Compiler' 'PurePlayer.dll - All-in-One Setup, Bestandspruefung & Compiler')
 
 if (-not $WorkspaceDir) {
     $defaultDir = if (Test-Path (Join-Path $ScriptDir 'src\pureplayer.asm')) {
@@ -159,8 +180,8 @@ if (-not $WorkspaceDir) {
     if ($CheckOnly) {
         $WorkspaceDir = $defaultDir
     } else {
-        Write-Host "In welchem Sammelordner sollen Quellcode, Tools (tools\) und Abhaengigkeiten (deps\) liegen?" -ForegroundColor White
-        $inputDir = Read-Host "Zielordner [Enter = $defaultDir]"
+        Write-Host (T 'Choose the unified workspace folder for source code, tools (tools\), and dependencies (deps\):' 'In welchem Sammelordner sollen Quellcode, Tools (tools\) und Abhaengigkeiten (deps\) liegen?') -ForegroundColor White
+        $inputDir = Read-Host (T "Target folder [Enter = $defaultDir]" "Zielordner [Enter = $defaultDir]")
         $WorkspaceDir = if ([string]::IsNullOrWhiteSpace($inputDir)) { $defaultDir } else { $inputDir.Trim().Trim('"') }
     }
 }
@@ -178,9 +199,9 @@ $WsFFmpegDir  = Join-Path $DepsDir  'FFmpeg'
 $WsRbDir      = Join-Path $DepsDir  'rubberband'
 
 # =============================================================================
-# SCHRITT 1: VOLLSTAENDIGE SYSTEM- & BESTANDSPRUEFUNG
+# STEP 1: COMPLETE SYSTEM & WORKSPACE AUDIT
 # =============================================================================
-Write-StepHeader 1 10 "Bestandspruefung fuer Zielordner: $WorkspaceDir"
+Write-StepHeader 1 10 (T "Dependency Audit for Workspace: $WorkspaceDir" "Bestandspruefung fuer Zielordner: $WorkspaceDir")
 
 function Find-Existing([string[]]$Candidates, [string]$CheckSubPath) {
     foreach ($c in $Candidates) {
@@ -191,6 +212,7 @@ function Find-Existing([string[]]$Candidates, [string]$CheckSubPath) {
     return ''
 }
 
+$ExtSource = if (Test-Path (Join-Path $ScriptDir 'src\pureplayer.asm')) { $ScriptDir } else { '' }
 $ExtFasm   = Find-Existing @('D:\Assembler\fasmw17335', 'C:\fasm', (Join-Path $ScriptDir 'tools\fasm')) 'FASM.EXE'
 $ExtNasm   = Find-Existing @('D:\Assembler\nasm-3.02', 'C:\nasm', (Join-Path $ScriptDir 'tools\nasm')) 'nasm.exe'
 $ExtMsys   = Find-Existing @('C:\msys64', 'D:\msys64', (Join-Path $ScriptDir 'tools\msys64')) 'usr\bin\bash.exe'
@@ -206,148 +228,154 @@ $HasWsLua    = Test-Path (Join-Path $WsLuaDir 'src\lua.h')
 $HasWsFFmpeg = Test-Path (Join-Path $WsFFmpegDir 'configure')
 $HasWsRb     = Test-Path (Join-Path $WsRbDir 'single\RubberBandSingle.cpp')
 
-$ActiveMsys = if ($HasWsMsys) { $WsMsysDir } elseif ($ExtMsys) { $ExtMsys } else { '' }
+$ActiveMsys  = if ($HasWsMsys) { $WsMsysDir } elseif ($ExtMsys) { $ExtMsys } else { '' }
 $MissingPkgs = if ($ActiveMsys) { Get-MissingMsysPackages $ActiveMsys } else { $MsysPackages }
 
 function Print-Status([string]$Name, [bool]$InWs, [string]$WsPath, [string]$ExtPath) {
     $pad = $Name.PadRight(26)
     if ($InWs) {
-        Write-Host ("  [OK im Ordner]     $pad -> $WsPath") -ForegroundColor Green
+        $tag = (T '[OK in folder]' '[OK im Ordner]').PadRight(18)
+        Write-Host "  $tag $pad -> $WsPath" -ForegroundColor Green
     } elseif ($ExtPath) {
-        Write-Host ("  [Extern gefunden]  $pad -> $ExtPath") -ForegroundColor Yellow
+        $tag = (T '[Found externally]' '[Extern gefunden]').PadRight(18)
+        Write-Host "  $tag $pad -> $ExtPath" -ForegroundColor Yellow
     } else {
-        Write-Host ("  [FEHLT]            $pad -> Download erforderlich") -ForegroundColor Red
+        $tag = (T '[MISSING]' '[FEHLT]').PadRight(18)
+        $dl  = T 'Download required' 'Download erforderlich'
+        Write-Host "  $tag $pad -> $dl" -ForegroundColor Red
     }
 }
 
-$ExtSource = if (Test-Path (Join-Path $ScriptDir 'src\pureplayer.asm')) { $ScriptDir } else { '' }
-Print-Status 'PurePlayer Quellcode'     $HasWsSource $WorkspaceDir $ExtSource
-Print-Status 'FASM 1.73.35 x64'         $HasWsFasm   $WsFasmDir    $ExtFasm
-Print-Status 'NASM 3.02 (win64)'        $HasWsNasm   $WsNasmDir    $ExtNasm
-Print-Status 'MSYS2 UCRT64 Basis'       $HasWsMsys   $WsMsysDir    $ExtMsys
+Print-Status (T 'PurePlayer Source Code'  'PurePlayer Quellcode')     $HasWsSource $WorkspaceDir $ExtSource
+Print-Status 'FASM 1.73.35 x64'                                        $HasWsFasm   $WsFasmDir    $ExtFasm
+Print-Status 'NASM 3.02 (win64)'                                       $HasWsNasm   $WsNasmDir    $ExtNasm
+Print-Status (T 'MSYS2 UCRT64 Base'       'MSYS2 UCRT64 Basis')        $HasWsMsys   $WsMsysDir    $ExtMsys
 if ($MissingPkgs.Count -eq 0) {
-    Write-Host ("  [OK alle 20 Libs]  " + 'MSYS2 UCRT64 Pakete'.PadRight(26) + " -> vollstaendig in $ActiveMsys") -ForegroundColor Green
+    $tag = (T '[OK all 20 libs]' '[OK alle 20 Libs]').PadRight(18)
+    $lbl = (T 'MSYS2 UCRT64 Packages' 'MSYS2 UCRT64 Pakete').PadRight(26)
+    Write-Host ("  $tag $lbl -> " + (T "complete in $ActiveMsys" "vollstaendig in $ActiveMsys")) -ForegroundColor Green
 } else {
-    Write-Host ("  [FEHLT: $($MissingPkgs.Count)/20]      " + 'MSYS2 UCRT64 Pakete'.PadRight(26) + " -> pacman Installation noetig") -ForegroundColor Red
+    $tag = (T "[MISSING: $($MissingPkgs.Count)/20]" "[FEHLT: $($MissingPkgs.Count)/20]").PadRight(18)
+    $lbl = (T 'MSYS2 UCRT64 Packages' 'MSYS2 UCRT64 Pakete').PadRight(26)
+    Write-Host ("  $tag $lbl -> " + (T 'pacman install required' 'pacman Installation noetig')) -ForegroundColor Red
 }
-Print-Status 'Lua 5.5.1 Quellcode'      $HasWsLua    $WsLuaDir     $ExtLua
-Print-Status 'FFmpeg 9.1 Quellcode'     $HasWsFFmpeg $WsFFmpegDir  $ExtFFmpeg
-Print-Status 'Rubber Band v4.0 Quellc.' $HasWsRb     $WsRbDir      $ExtRb
+Print-Status (T 'Lua 5.5.1 Source Code'   'Lua 5.5.1 Quellcode')       $HasWsLua    $WsLuaDir     $ExtLua
+Print-Status (T 'FFmpeg 9.1 Source Code'  'FFmpeg 9.1 Quellcode')      $HasWsFFmpeg $WsFFmpegDir  $ExtFFmpeg
+Print-Status (T 'Rubber Band v4.0 Source' 'Rubber Band v4.0 Quellc.')  $HasWsRb     $WsRbDir      $ExtRb
 
 $HasGit = [bool](Get-Command git -ErrorAction SilentlyContinue)
-Write-Host ("  [Info]             " + 'Git CLI'.PadRight(26) + " -> " + $(if ($HasGit) { 'vorhanden (schneller Clone moeglich)' } else { 'nicht installiert (ZIP-Download wird genutzt)' })) -ForegroundColor DarkGray
+$gitMsg = if ($HasGit) { T 'available (fast git clone supported)' 'vorhanden (schneller Clone moeglich)' } else { T 'not installed (ZIP download will be used)' 'nicht installiert (ZIP-Download wird genutzt)' }
+Write-Host ("  " + '[Info]'.PadRight(18) + ' ' + 'Git CLI'.PadRight(26) + " -> $gitMsg") -ForegroundColor DarkGray
 
 if ($CheckOnly) {
     Write-Host ''
-    Write-Host 'Pruefung im -CheckOnly Modus beendet (keine Aenderungen vorgenommen).' -ForegroundColor Cyan
+    Write-Host (T 'Audit finished in -CheckOnly mode (no changes made).' 'Pruefung im -CheckOnly Modus beendet (keine Aenderungen vorgenommen).') -ForegroundColor Cyan
     exit 0
 }
 
 Write-Host ''
-if (-not (Confirm-Action "Soll das Setup im Zielordner '$WorkspaceDir' fortgesetzt werden?" $true)) {
-    Write-Host 'Abgebrochen durch Benutzer.' -ForegroundColor Yellow
+if (-not (Confirm-Action (T "Proceed with setup in workspace '$WorkspaceDir'?" "Soll das Setup im Zielordner '$WorkspaceDir' fortgesetzt werden?") $true)) {
+    Write-Host (T 'Cancelled by user.' 'Abgebrochen durch Benutzer.') -ForegroundColor Yellow
     exit 0
 }
 New-Item -ItemType Directory -Force -Path $WorkspaceDir, $ToolsDir, $DepsDir, $DownloadDir | Out-Null
 
 # =============================================================================
-# SCHRITT 2: PUREPLAYER QUELLCODE
+# STEP 2: PUREPLAYER SOURCE CODE
 # =============================================================================
-Write-StepHeader 2 10 'PurePlayer Quellcode (src\, include\, docs\, build.ps1)'
+Write-StepHeader 2 10 (T 'PurePlayer Source Code (src\, include\, docs\, build.ps1)' 'PurePlayer Quellcode (src\, include\, docs\, build.ps1)')
 if ($HasWsSource) {
-    Write-Host "  Bereits vollstaendig vorhanden in $WorkspaceDir." -ForegroundColor Green
+    Write-Host (T "  Already present in $WorkspaceDir." "  Bereits vollstaendig vorhanden in $WorkspaceDir.") -ForegroundColor Green
 } else {
     $hasLocal = (Test-Path (Join-Path $ScriptDir 'src\pureplayer.asm')) -and ($ScriptDir -ne $WorkspaceDir)
     if ($hasLocal) {
-        if (Confirm-Action "PurePlayer Quellcode von '$ScriptDir' nach '$WorkspaceDir' kopieren?" $true) {
+        if (Confirm-Action (T "Copy PurePlayer source code from '$ScriptDir' into '$WorkspaceDir'?" "PurePlayer Quellcode von '$ScriptDir' nach '$WorkspaceDir' kopieren?") $true) {
             foreach ($sub in @('src', 'include', 'docs')) {
-                if (Test-Path (Join-Path $ScriptDir $sub)) {
-                    Copy-Item (Join-Path $ScriptDir $sub) -Destination $WorkspaceDir -Recurse -Force
-                }
+                if (Test-Path (Join-Path $ScriptDir $sub)) { Copy-Item (Join-Path $ScriptDir $sub) -Destination $WorkspaceDir -Recurse -Force }
             }
             foreach ($f in @('build.ps1', 'setup-and-build.ps1', 'README.md', 'README.de.md', 'LICENSE', 'THIRD_PARTY_LICENSES.md', '.gitignore')) {
                 $fp = Join-Path $ScriptDir $f
                 if (Test-Path $fp) { Copy-Item $fp -Destination $WorkspaceDir -Force }
             }
             $HasWsSource = $true
-            Write-Host '  -> PurePlayer Quellcode erfolgreich kopiert.' -ForegroundColor Green
+            Write-Host (T '  -> PurePlayer source code copied.' '  -> PurePlayer Quellcode erfolgreich kopiert.') -ForegroundColor Green
         }
     } else {
-        if (Confirm-Action "PurePlayer Quellcode von GitHub herunterladen ($UrlPurePlayerZip)?" $true) {
+        if (Confirm-Action (T "Download PurePlayer source code from GitHub ($UrlPurePlayerZip)?" "PurePlayer Quellcode von GitHub herunterladen ($UrlPurePlayerZip)?") $true) {
             $z = Join-Path $DownloadDir 'PurePlayer-main.zip'
             Download-File $UrlPurePlayerZip $z 'PurePlayer Source Code'
             Expand-SingleRootZip $z $WorkspaceDir
             $HasWsSource = $true
-            Write-Host '  -> PurePlayer Quellcode entpackt.' -ForegroundColor Green
+            Write-Host (T '  -> PurePlayer source code extracted.' '  -> PurePlayer Quellcode entpackt.') -ForegroundColor Green
         }
     }
 }
 
 # =============================================================================
-# SCHRITT 3: FASM 1.73.35 x64
+# STEP 3: FASM 1.73.35 x64
 # =============================================================================
 Write-StepHeader 3 10 'FASM 1.73.35 x64 (tools\fasm\)'
 $UseFasmExe = Join-Path $WsFasmDir 'FASM.EXE'
 if ($HasWsFasm) {
-    Write-Host "  Bereits im Sammelordner vorhanden: $UseFasmExe" -ForegroundColor Green
+    Write-Host (T "  Already present in workspace: $UseFasmExe" "  Bereits im Sammelordner vorhanden: $UseFasmExe") -ForegroundColor Green
 } else {
-    if ($ExtFasm -and (Confirm-Action "Vorhandenes FASM von '$ExtFasm' in den Sammelordner '$WsFasmDir' kopieren? (Nein = neu herunterladen)" $true)) {
+    if ($ExtFasm -and (Confirm-Action (T "Copy existing FASM from '$ExtFasm' into '$WsFasmDir'? (No = download fresh)" "Vorhandenes FASM von '$ExtFasm' in den Sammelordner '$WsFasmDir' kopieren? (Nein = neu herunterladen)") $true)) {
         New-Item -ItemType Directory -Force -Path $WsFasmDir | Out-Null
         Copy-Item (Join-Path $ExtFasm '*') -Destination $WsFasmDir -Recurse -Force
         $HasWsFasm = Test-Path $UseFasmExe
-        Write-Host "  -> FASM kopiert nach $WsFasmDir." -ForegroundColor Green
-    } elseif (Confirm-Action "FASM 1.73.35 aus dem Internet herunterladen ($UrlFasmZip) und nach '$WsFasmDir' entpacken?" $true) {
+        Write-Host (T "  -> FASM copied to $WsFasmDir." "  -> FASM kopiert nach $WsFasmDir.") -ForegroundColor Green
+    } elseif (Confirm-Action (T "Download FASM 1.73.35 ($UrlFasmZip) and extract into '$WsFasmDir'?" "FASM 1.73.35 herunterladen ($UrlFasmZip) und nach '$WsFasmDir' entpacken?") $true) {
         $z = Join-Path $DownloadDir 'fasmw17335.zip'
         Download-File $UrlFasmZip $z 'FASM 1.73.35'
         Expand-SingleRootZip $z $WsFasmDir
         $HasWsFasm = Test-Path $UseFasmExe
-        Write-Host "  -> FASM bereit in $WsFasmDir." -ForegroundColor Green
+        Write-Host (T "  -> FASM ready in $WsFasmDir." "  -> FASM bereit in $WsFasmDir.") -ForegroundColor Green
     } elseif ($ExtFasm) {
         $UseFasmExe = Join-Path $ExtFasm 'FASM.EXE'
-        Write-Host "  -> Verwende externes FASM: $UseFasmExe" -ForegroundColor Yellow
+        Write-Host (T "  -> Using external FASM: $UseFasmExe" "  -> Verwende externes FASM: $UseFasmExe") -ForegroundColor Yellow
     }
 }
 
 # =============================================================================
-# SCHRITT 4: NASM 3.02 (win64)
+# STEP 4: NASM 3.02 (win64)
 # =============================================================================
 Write-StepHeader 4 10 'NASM 3.02 win64 (tools\nasm\)'
 $UseNasmDir = $WsNasmDir
 if ($HasWsNasm) {
-    Write-Host "  Bereits im Sammelordner vorhanden: $WsNasmDir\nasm.exe" -ForegroundColor Green
+    Write-Host (T "  Already present in workspace: $WsNasmDir\nasm.exe" "  Bereits im Sammelordner vorhanden: $WsNasmDir\nasm.exe") -ForegroundColor Green
 } else {
-    if ($ExtNasm -and (Confirm-Action "Vorhandenes NASM von '$ExtNasm' in den Sammelordner '$WsNasmDir' kopieren? (Nein = neu herunterladen)" $true)) {
+    if ($ExtNasm -and (Confirm-Action (T "Copy existing NASM from '$ExtNasm' into '$WsNasmDir'? (No = download fresh)" "Vorhandenes NASM von '$ExtNasm' in den Sammelordner '$WsNasmDir' kopieren? (Nein = neu herunterladen)") $true)) {
         New-Item -ItemType Directory -Force -Path $WsNasmDir | Out-Null
         Copy-Item (Join-Path $ExtNasm '*') -Destination $WsNasmDir -Recurse -Force
         $HasWsNasm = Test-Path (Join-Path $WsNasmDir 'nasm.exe')
-        Write-Host "  -> NASM kopiert nach $WsNasmDir." -ForegroundColor Green
-    } elseif (Confirm-Action "NASM 3.02 (win64) aus dem Internet herunterladen ($UrlNasmZip) und nach '$WsNasmDir' entpacken?" $true) {
+        Write-Host (T "  -> NASM copied to $WsNasmDir." "  -> NASM kopiert nach $WsNasmDir.") -ForegroundColor Green
+    } elseif (Confirm-Action (T "Download NASM 3.02 win64 ($UrlNasmZip) and extract into '$WsNasmDir'?" "NASM 3.02 win64 herunterladen ($UrlNasmZip) und nach '$WsNasmDir' entpacken?") $true) {
         $z = Join-Path $DownloadDir 'nasm-3.02-win64.zip'
         Download-File $UrlNasmZip $z 'NASM 3.02'
         Expand-SingleRootZip $z $WsNasmDir
         $HasWsNasm = Test-Path (Join-Path $WsNasmDir 'nasm.exe')
-        Write-Host "  -> NASM bereit in $WsNasmDir." -ForegroundColor Green
+        Write-Host (T "  -> NASM ready in $WsNasmDir." "  -> NASM bereit in $WsNasmDir.") -ForegroundColor Green
     } elseif ($ExtNasm) {
         $UseNasmDir = $ExtNasm
-        Write-Host "  -> Verwende externes NASM: $UseNasmDir" -ForegroundColor Yellow
+        Write-Host (T "  -> Using external NASM: $UseNasmDir" "  -> Verwende externes NASM: $UseNasmDir") -ForegroundColor Yellow
     }
 }
 
 # =============================================================================
-# SCHRITT 5: MSYS2 UCRT64 (PORTABEL IM SAMMELORDNER ODER SYSTEMWEIT)
+# STEP 5: MSYS2 UCRT64 (PORTABLE IN WORKSPACE OR SYSTEM-WIDE)
 # =============================================================================
 Write-StepHeader 5 10 'MSYS2 UCRT64 Toolchain (tools\msys64\)'
 $UseMsysRoot = $WsMsysDir
 if ($HasWsMsys) {
-    Write-Host "  Portables MSYS2 bereits im Sammelordner vorhanden: $WsMsysDir" -ForegroundColor Green
+    Write-Host (T "  Portable MSYS2 already present in workspace: $WsMsysDir" "  Portables MSYS2 bereits im Sammelordner vorhanden: $WsMsysDir") -ForegroundColor Green
 } else {
     $wantPortableDownload = $true
     if ($ExtMsys) {
-        Write-Host "  Auf dem PC wurde bereits MSYS2 gefunden: $ExtMsys" -ForegroundColor Yellow
-        if (Confirm-Action "Soll das vorhandene MSYS2 ('$ExtMsys') direkt verwendet werden? (Nein = eigenes portables MSYS2 nach '$WsMsysDir' herunterladen)" $true) {
+        Write-Host (T "  Existing MSYS2 detected on this PC: $ExtMsys" "  Auf dem PC wurde bereits MSYS2 gefunden: $ExtMsys") -ForegroundColor Yellow
+        if (Confirm-Action (T "Use existing MSYS2 ('$ExtMsys') directly? (No = download portable MSYS2 into '$WsMsysDir')" "Vorhandenes MSYS2 ('$ExtMsys') direkt verwenden? (Nein = eigenes portables MSYS2 nach '$WsMsysDir' laden)") $true) {
             $UseMsysRoot = $ExtMsys
             $wantPortableDownload = $false
-            Write-Host "  -> Verwende vorhandenes MSYS2: $UseMsysRoot" -ForegroundColor Green
+            Write-Host (T "  -> Using existing MSYS2: $UseMsysRoot" "  -> Verwende vorhandenes MSYS2: $UseMsysRoot") -ForegroundColor Green
         }
     }
     if ($wantPortableDownload) {
@@ -358,91 +386,91 @@ if ($HasWsMsys) {
             if ($asset -and $asset.browser_download_url) { $sfxUrl = $asset.browser_download_url }
         } catch {}
 
-        if (Confirm-Action "Portables MSYS2 (~42 MB) herunterladen und ohne Adminrechte nach '$WsMsysDir' entpacken?" $true) {
+        if (Confirm-Action (T "Download portable MSYS2 (~42 MB, no admin rights needed) and extract into '$WsMsysDir'?" "Portables MSYS2 (~42 MB, ohne Adminrechte) herunterladen und nach '$WsMsysDir' entpacken?") $true) {
             $sfx = Join-Path $DownloadDir 'msys2-base-x86_64.sfx.exe'
             Download-File $sfxUrl $sfx 'MSYS2 Portable Base Archive'
-            Write-Host "  -> Entpacke MSYS2 nach $ToolsDir (erstellt $WsMsysDir)..." -ForegroundColor Cyan
+            Write-Host (T "  -> Extracting MSYS2 into $ToolsDir (creates $WsMsysDir)..." "  -> Entpacke MSYS2 nach $ToolsDir (erstellt $WsMsysDir)...") -ForegroundColor Cyan
             & $sfx -y "-o$ToolsDir" | Out-Null
             if (-not (Test-Path (Join-Path $WsMsysDir 'usr\bin\bash.exe'))) {
-                throw "MSYS2 Entpacken nach $WsMsysDir fehlgeschlagen!"
+                throw (T "Failed to extract MSYS2 into $WsMsysDir!" "MSYS2 Entpacken nach $WsMsysDir fehlgeschlagen!")
             }
-            Write-Host '  -> Initialisiere MSYS2 Erststart (pacman Keyring)...' -ForegroundColor Cyan
+            Write-Host (T '  -> Initializing MSYS2 first run (pacman keyring)...' '  -> Initialisiere MSYS2 Erststart (pacman Keyring)...') -ForegroundColor Cyan
             & (Join-Path $WsMsysDir 'usr\bin\bash.exe') -lc 'exit 0'
             $HasWsMsys = $true
             $UseMsysRoot = $WsMsysDir
-            Write-Host "  -> Portables MSYS2 bereit in $WsMsysDir." -ForegroundColor Green
+            Write-Host (T "  -> Portable MSYS2 ready in $WsMsysDir." "  -> Portables MSYS2 bereit in $WsMsysDir.") -ForegroundColor Green
         }
     }
 }
 
 # =============================================================================
-# SCHRITT 6: ALLE 20 MSYS2 UCRT64 PAKETE (GCC, LIBPLACEBO, LIBASS, MUJS, ...)
+# STEP 6: ALL 20 MSYS2 UCRT64 PACKAGES
 # =============================================================================
-Write-StepHeader 6 10 'MSYS2 UCRT64 Entwicklungspakete (20 statische Bibliotheken & Compiler)'
+Write-StepHeader 6 10 (T 'MSYS2 UCRT64 Dev Packages (20 static libraries & compilers)' 'MSYS2 UCRT64 Entwicklungspakete (20 statische Bibliotheken & Compiler)')
 if (Test-Path (Join-Path $UseMsysRoot 'usr\bin\bash.exe')) {
     $MissingPkgs = Get-MissingMsysPackages $UseMsysRoot
     if ($MissingPkgs.Count -eq 0) {
-        Write-Host "  Alle 20 benoetigten MSYS2 UCRT64 Pakete sind bereits installiert!" -ForegroundColor Green
+        Write-Host (T '  All 20 required MSYS2 UCRT64 packages are already installed!' '  Alle 20 benoetigten MSYS2 UCRT64 Pakete sind bereits installiert!') -ForegroundColor Green
     } else {
-        Write-Host "  Fehlende Pakete ($($MissingPkgs.Count)):" -ForegroundColor Yellow
+        Write-Host (T "  Missing packages ($($MissingPkgs.Count)):" "  Fehlende Pakete ($($MissingPkgs.Count)):") -ForegroundColor Yellow
         $MissingPkgs | ForEach-Object { Write-Host "    - $_" -ForegroundColor Gray }
-        if (Confirm-Action "Sollen diese $($MissingPkgs.Count) fehlenden Pakete jetzt per pacman in '$UseMsysRoot' installiert werden?" $true) {
+        if (Confirm-Action (T "Install these $($MissingPkgs.Count) missing packages via pacman in '$UseMsysRoot'?" "Sollen diese $($MissingPkgs.Count) fehlenden Pakete jetzt per pacman in '$UseMsysRoot' installiert werden?") $true) {
             $bash = Join-Path $UseMsysRoot 'usr\bin\bash.exe'
             $pkgStr = ($MissingPkgs -join ' ')
-            Write-Host '  -> Aktualisiere Paketdatenbank & installiere Pakete (kann 1-2 Minuten dauern)...' -ForegroundColor Cyan
+            Write-Host (T '  -> Syncing package database & installing packages (may take 1-2 minutes)...' '  -> Aktualisiere Paketdatenbank & installiere Pakete (kann 1-2 Minuten dauern)...') -ForegroundColor Cyan
             & $bash -lc "export PATH=/usr/bin:`$PATH; pacman -Sy --noconfirm --needed $pkgStr"
-            if ($LASTEXITCODE -ne 0) { throw 'pacman Installation fehlgeschlagen!' }
-            Write-Host '  -> Alle MSYS2 UCRT64 Pakete erfolgreich installiert.' -ForegroundColor Green
+            if ($LASTEXITCODE -ne 0) { throw (T 'pacman installation failed!' 'pacman Installation fehlgeschlagen!') }
+            Write-Host (T '  -> All MSYS2 UCRT64 packages installed successfully.' '  -> Alle MSYS2 UCRT64 Pakete erfolgreich installiert.') -ForegroundColor Green
         }
     }
 } else {
-    Write-Host '  Uebersprungen (kein gueltiges MSYS2 verfuegbar).' -ForegroundColor Red
+    Write-Host (T '  Skipped (no valid MSYS2 environment available).' '  Uebersprungen (kein gueltiges MSYS2 verfuegbar).') -ForegroundColor Red
 }
 
 # =============================================================================
-# SCHRITT 7: LUA 5.5.1 QUELLCODE
+# STEP 7: LUA 5.5.1 SOURCE CODE
 # =============================================================================
-Write-StepHeader 7 10 'Lua 5.5.1 Quellcode (deps\lua-5.5.1\)'
+Write-StepHeader 7 10 (T 'Lua 5.5.1 Source Code (deps\lua-5.5.1\)' 'Lua 5.5.1 Quellcode (deps\lua-5.5.1\)')
 $UseLuaSrc = Join-Path $WsLuaDir 'src'
 if ($HasWsLua) {
-    Write-Host "  Bereits im Sammelordner vorhanden: $UseLuaSrc" -ForegroundColor Green
+    Write-Host (T "  Already present in workspace: $UseLuaSrc" "  Bereits im Sammelordner vorhanden: $UseLuaSrc") -ForegroundColor Green
 } else {
-    if ($ExtLua -and (Confirm-Action "Vorhandenes Lua 5.5.1 von '$ExtLua' in den Sammelordner '$WsLuaDir' kopieren? (Nein = neu herunterladen)" $true)) {
+    if ($ExtLua -and (Confirm-Action (T "Copy existing Lua 5.5.1 from '$ExtLua' into '$WsLuaDir'? (No = download fresh)" "Vorhandenes Lua 5.5.1 von '$ExtLua' in den Sammelordner '$WsLuaDir' kopieren? (Nein = neu herunterladen)") $true)) {
         New-Item -ItemType Directory -Force -Path $WsLuaDir | Out-Null
         Copy-Item (Join-Path $ExtLua '*') -Destination $WsLuaDir -Recurse -Force
         $HasWsLua = Test-Path (Join-Path $UseLuaSrc 'lua.h')
-        Write-Host "  -> Lua 5.5.1 kopiert nach $WsLuaDir." -ForegroundColor Green
-    } elseif (Confirm-Action "Lua 5.5.1 aus dem Internet herunterladen ($UrlLuaTarGz) und nach '$WsLuaDir' entpacken?" $true) {
+        Write-Host (T "  -> Lua 5.5.1 copied to $WsLuaDir." "  -> Lua 5.5.1 kopiert nach $WsLuaDir.") -ForegroundColor Green
+    } elseif (Confirm-Action (T "Download Lua 5.5.1 ($UrlLuaTarGz) and extract into '$WsLuaDir'?" "Lua 5.5.1 herunterladen ($UrlLuaTarGz) und nach '$WsLuaDir' entpacken?") $true) {
         $tgz = Join-Path $DownloadDir 'lua-5.5.1.tar.gz'
         Download-File $UrlLuaTarGz $tgz 'Lua 5.5.1'
-        Write-Host "  -> Entpacke $tgz nach $DepsDir..." -ForegroundColor Cyan
+        Write-Host (T "  -> Extracting $tgz into $DepsDir..." "  -> Entpacke $tgz nach $DepsDir...") -ForegroundColor Cyan
         & tar -xzf $tgz -C $DepsDir
         $HasWsLua = Test-Path (Join-Path $UseLuaSrc 'lua.h')
-        Write-Host "  -> Lua 5.5.1 bereit in $WsLuaDir." -ForegroundColor Green
+        Write-Host (T "  -> Lua 5.5.1 ready in $WsLuaDir." "  -> Lua 5.5.1 bereit in $WsLuaDir.") -ForegroundColor Green
     } elseif ($ExtLua) {
         $UseLuaSrc = Join-Path $ExtLua 'src'
-        Write-Host "  -> Verwende externes Lua 5.5.1: $UseLuaSrc" -ForegroundColor Yellow
+        Write-Host (T "  -> Using external Lua 5.5.1: $UseLuaSrc" "  -> Verwende externes Lua 5.5.1: $UseLuaSrc") -ForegroundColor Yellow
     }
 }
 
 # =============================================================================
-# SCHRITT 8: FFMPEG 9.1 QUELLCODE
+# STEP 8: FFMPEG 9.1 SOURCE CODE
 # =============================================================================
-Write-StepHeader 8 10 'FFmpeg 9.1 Quellcode (deps\FFmpeg\)'
+Write-StepHeader 8 10 (T 'FFmpeg 9.1 Source Code (deps\FFmpeg\)' 'FFmpeg 9.1 Quellcode (deps\FFmpeg\)')
 $UseFFmpegDir = $WsFFmpegDir
 if ($HasWsFFmpeg) {
-    Write-Host "  Bereits im Sammelordner vorhanden: $WsFFmpegDir" -ForegroundColor Green
+    Write-Host (T "  Already present in workspace: $WsFFmpegDir" "  Bereits im Sammelordner vorhanden: $WsFFmpegDir") -ForegroundColor Green
 } else {
-    if ($ExtFFmpeg -and (Confirm-Action "Vorhandenes FFmpeg von '$ExtFFmpeg' direkt verwenden (ohne Kopieren von tausenden Dateien)? (Nein = in '$WsFFmpegDir' ablegen)" $true)) {
+    if ($ExtFFmpeg -and (Confirm-Action (T "Use existing FFmpeg at '$ExtFFmpeg' directly (avoids copying thousands of files)? (No = place inside '$WsFFmpegDir')" "Vorhandenes FFmpeg unter '$ExtFFmpeg' direkt verwenden (spart das Kopieren tausender Dateien)? (Nein = in '$WsFFmpegDir' ablegen)") $true)) {
         $UseFFmpegDir = $ExtFFmpeg
-        Write-Host "  -> Verwende vorhandenes FFmpeg: $UseFFmpegDir" -ForegroundColor Green
-    } elseif ($ExtFFmpeg -and (Confirm-Action "FFmpeg von '$ExtFFmpeg' in den Sammelordner '$WsFFmpegDir' kopieren?" $false)) {
+        Write-Host (T "  -> Using existing FFmpeg: $UseFFmpegDir" "  -> Verwende vorhandenes FFmpeg: $UseFFmpegDir") -ForegroundColor Green
+    } elseif ($ExtFFmpeg -and (Confirm-Action (T "Copy FFmpeg from '$ExtFFmpeg' into '$WsFFmpegDir'?" "FFmpeg von '$ExtFFmpeg' in den Sammelordner '$WsFFmpegDir' kopieren?") $false)) {
         Copy-Item $ExtFFmpeg -Destination $WsFFmpegDir -Recurse -Force
         $HasWsFFmpeg = Test-Path (Join-Path $WsFFmpegDir 'configure')
-        Write-Host "  -> FFmpeg kopiert nach $WsFFmpegDir." -ForegroundColor Green
-    } elseif (Confirm-Action "FFmpeg 9.1 Quellcode aus dem Internet laden nach '$WsFFmpegDir'?" $true) {
+        Write-Host (T "  -> FFmpeg copied to $WsFFmpegDir." "  -> FFmpeg kopiert nach $WsFFmpegDir.") -ForegroundColor Green
+    } elseif (Confirm-Action (T "Download FFmpeg 9.1 source code into '$WsFFmpegDir'?" "FFmpeg 9.1 Quellcode aus dem Internet nach '$WsFFmpegDir' laden?") $true) {
         if ($HasGit) {
-            Write-Host "  -> Klone FFmpeg per git (--depth 1)..." -ForegroundColor Cyan
+            Write-Host (T '  -> Cloning FFmpeg via git (--depth 1)...' '  -> Klone FFmpeg per git (--depth 1)...') -ForegroundColor Cyan
             & git clone --depth 1 $UrlFFmpegGit $WsFFmpegDir
         } else {
             $z = Join-Path $DownloadDir 'FFmpeg-master.zip'
@@ -450,25 +478,25 @@ if ($HasWsFFmpeg) {
             Expand-SingleRootZip $z $WsFFmpegDir
         }
         $HasWsFFmpeg = Test-Path (Join-Path $WsFFmpegDir 'configure')
-        Write-Host "  -> FFmpeg bereit in $WsFFmpegDir." -ForegroundColor Green
+        Write-Host (T "  -> FFmpeg ready in $WsFFmpegDir." "  -> FFmpeg bereit in $WsFFmpegDir.") -ForegroundColor Green
     }
 }
 
 # =============================================================================
-# SCHRITT 9: RUBBER BAND v4.0 QUELLCODE
+# STEP 9: RUBBER BAND v4.0 SOURCE CODE
 # =============================================================================
-Write-StepHeader 9 10 'Rubber Band Library v4.0 Quellcode (deps\rubberband\)'
+Write-StepHeader 9 10 (T 'Rubber Band Library v4.0 Source Code (deps\rubberband\)' 'Rubber Band Library v4.0 Quellcode (deps\rubberband\)')
 $UseRbDir = $WsRbDir
 if ($HasWsRb) {
-    Write-Host "  Bereits im Sammelordner vorhanden: $WsRbDir" -ForegroundColor Green
+    Write-Host (T "  Already present in workspace: $WsRbDir" "  Bereits im Sammelordner vorhanden: $WsRbDir") -ForegroundColor Green
 } else {
-    if ($ExtRb -and (Confirm-Action "Vorhandenes Rubber Band von '$ExtRb' in den Sammelordner '$WsRbDir' kopieren? (Nein = neu herunterladen / extern nutzen)" $true)) {
+    if ($ExtRb -and (Confirm-Action (T "Copy existing Rubber Band from '$ExtRb' into '$WsRbDir'? (No = download fresh / use external)" "Vorhandenes Rubber Band von '$ExtRb' in den Sammelordner '$WsRbDir' kopieren? (Nein = neu herunterladen / extern nutzen)") $true)) {
         Copy-Item $ExtRb -Destination $WsRbDir -Recurse -Force
         $HasWsRb = Test-Path (Join-Path $WsRbDir 'single\RubberBandSingle.cpp')
-        Write-Host "  -> Rubber Band kopiert nach $WsRbDir." -ForegroundColor Green
-    } elseif (Confirm-Action "Rubber Band v4.0 aus dem Internet laden nach '$WsRbDir'?" $true) {
+        Write-Host (T "  -> Rubber Band copied to $WsRbDir." "  -> Rubber Band kopiert nach $WsRbDir.") -ForegroundColor Green
+    } elseif (Confirm-Action (T "Download Rubber Band v4.0 source code into '$WsRbDir'?" "Rubber Band v4.0 Quellcode aus dem Internet nach '$WsRbDir' laden?") $true) {
         if ($HasGit) {
-            Write-Host "  -> Klone Rubber Band per git (--depth 1)..." -ForegroundColor Cyan
+            Write-Host (T '  -> Cloning Rubber Band via git (--depth 1)...' '  -> Klone Rubber Band per git (--depth 1)...') -ForegroundColor Cyan
             & git clone --depth 1 $UrlRubberbandGit $WsRbDir
         } else {
             $z = Join-Path $DownloadDir 'rubberband-4.0.zip'
@@ -476,18 +504,18 @@ if ($HasWsRb) {
             Expand-SingleRootZip $z $WsRbDir
         }
         $HasWsRb = Test-Path (Join-Path $WsRbDir 'single\RubberBandSingle.cpp')
-        Write-Host "  -> Rubber Band bereit in $WsRbDir." -ForegroundColor Green
+        Write-Host (T "  -> Rubber Band ready in $WsRbDir." "  -> Rubber Band bereit in $WsRbDir.") -ForegroundColor Green
     } elseif ($ExtRb) {
         $UseRbDir = $ExtRb
-        Write-Host "  -> Verwende externes Rubber Band: $UseRbDir" -ForegroundColor Yellow
+        Write-Host (T "  -> Using external Rubber Band: $UseRbDir" "  -> Verwende externes Rubber Band: $UseRbDir") -ForegroundColor Yellow
     }
 }
 
 # =============================================================================
-# SCHRITT 10: KOMPILIERUNG ZU PUREPLAYER.DLL
+# STEP 10: COMPILE PUREPLAYER.DLL
 # =============================================================================
-Write-StepHeader 10 10 'Kompilierung von PurePlayer.dll'
-Write-Host '  Verwendete Pfade:' -ForegroundColor White
+Write-StepHeader 10 10 (T 'Compile PurePlayer.dll' 'Kompilierung von PurePlayer.dll')
+Write-Host (T '  Resolved build paths:' '  Verwendete Pfade:') -ForegroundColor White
 Write-Host "    Workspace  : $WorkspaceDir"
 Write-Host "    FASM       : $UseFasmExe"
 Write-Host "    NASM       : $UseNasmDir"
@@ -499,15 +527,15 @@ Write-Host ''
 
 $buildScript = Join-Path $WorkspaceDir 'build.ps1'
 if (-not (Test-Path $buildScript)) {
-    Write-Host "  FEHLER: $buildScript wurde nicht gefunden!" -ForegroundColor Red
+    Write-Host (T "  ERROR: $buildScript was not found!" "  FEHLER: $buildScript wurde nicht gefunden!") -ForegroundColor Red
     exit 1
 }
 
-if (Confirm-Action 'Soll jetzt alles zu PurePlayer.dll kompiliert werden?' $true) {
-    $wantDebug   = Confirm-Action 'Debug-Symbole fuer x64dbg einbauen (-DebugSymbols)?' $false
+if (Confirm-Action (T 'Compile everything into PurePlayer.dll now?' 'Soll jetzt alles zu PurePlayer.dll kompiliert werden?') $true) {
+    $wantDebug   = Confirm-Action (T 'Include DWARF debug symbols for x64dbg (-DebugSymbols)?' 'Debug-Symbole fuer x64dbg einbauen (-DebugSymbols)?') $false
     $wantCleanFf = $false
     if (Test-Path (Join-Path $WorkspaceDir 'build\ffmpeg_install\lib\libavfilter.a')) {
-        $wantCleanFf = Confirm-Action 'Bereits kompiliertes FFmpeg wurde gefunden. FFmpeg komplett NEU kompilieren (dauert ~3-4 Min)?' $false
+        $wantCleanFf = Confirm-Action (T 'Cached FFmpeg build detected. Force full FFmpeg rebuild (~3-4 min)?' 'Bereits kompiliertes FFmpeg wurde gefunden. FFmpeg komplett NEU kompilieren (dauert ~3-4 Min)?') $false
     }
 
     $buildArgs = @{
@@ -522,9 +550,9 @@ if (Confirm-Action 'Soll jetzt alles zu PurePlayer.dll kompiliert werden?' $true
     if ($wantCleanFf) { $buildArgs['RebuildFFmpeg'] = $true }
 
     Write-Host ''
-    Write-Host 'Starte Kompilierung...' -ForegroundColor Cyan
+    Write-Host (T 'Starting compilation...' 'Starte Kompilierung...') -ForegroundColor Cyan
     & $buildScript @buildArgs
-    if ($LASTEXITCODE -ne 0) { throw "Build fehlgeschlagen (Exit-Code $LASTEXITCODE)!" }
+    if ($LASTEXITCODE -ne 0) { throw (T "Build failed (exit code $LASTEXITCODE)!" "Build fehlgeschlagen (Exit-Code $LASTEXITCODE)!") }
 
     $outDll = Join-Path $WorkspaceDir 'build\PurePlayer.dll'
     if (Test-Path $outDll) {
@@ -535,9 +563,9 @@ if (Confirm-Action 'Soll jetzt alles zu PurePlayer.dll kompiliert werden?' $true
                 ForEach-Object { $_.Matches[0].Groups[1].Value } | Where-Object { $_ -ne 'Export' }).Count
         }
         $mb = [math]::Round((Get-Item $outDll).Length / 1MB, 2)
-        Write-Banner "FERTIG! PurePlayer.dll erfolgreich erstellt ($mb MB | Exporte: $expCount | 0 Fremd-DLLs)"
-        Write-Host "  Ausgabedatei: $outDll" -ForegroundColor Green
+        Write-Banner (T "SUCCESS! PurePlayer.dll built ($mb MB | Exports: $expCount | 0 external DLLs)" "FERTIG! PurePlayer.dll erfolgreich erstellt ($mb MB | Exporte: $expCount | 0 Fremd-DLLs)")
+        Write-Host (T "  Output file: $outDll" "  Ausgabedatei: $outDll") -ForegroundColor Green
     }
 } else {
-    Write-Host 'Kompilierung uebersprungen. Du kannst jederzeit spaeter build.ps1 oder setup-and-build.ps1 ausfuehren.' -ForegroundColor Yellow
+    Write-Host (T 'Compilation skipped. You can run build.ps1 or setup-and-build.ps1 anytime later.' 'Kompilierung uebersprungen. Du kannst jederzeit spaeter build.ps1 oder setup-and-build.ps1 ausfuehren.') -ForegroundColor Yellow
 }

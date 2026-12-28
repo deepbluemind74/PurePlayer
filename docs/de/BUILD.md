@@ -4,6 +4,19 @@
 
 Diese Anleitung erklärt Schritt für Schritt, wie du **`PurePlayer.dll`** komplett aus dem Quellcode in **eine einzige eigenständige 64-Bit-Windows-DLL** (~59,8 MB, **0 externe Nicht-Windows-DLLs**, **exakt 210/210 saubere PE-Exporte**) kompilierst.
 
+> **Schnellster Weg — Interaktiver All-in-One Setup- & Build-Assistent (`setup-and-build.ps1`):**
+> Du möchtest die Tools nicht einzeln manuell zusammensuchen? Starte das zweisprachige PowerShell-Skript (`Deutsch` / `English`). Es prüft deinen PC, fragt bei **jedem einzelnen Schritt** per `[J/n]` um Bestätigung, lädt fehlende Tools/Quellen geordnet in EINEN Sammelordner (`tools\` + `deps\`) und kompiliert danach auf Wunsch direkt `PurePlayer.dll`:
+> ```powershell
+> # Interaktiver Assistent (Deutsch):
+> powershell -ExecutionPolicy Bypass -File setup-and-build.ps1 -Lang de
+>
+> # Komplett in einen neuen All-in-One-Sammelordner:
+> powershell -ExecutionPolicy Bypass -File setup-and-build.ps1 -Lang de -WorkspaceDir D:\PurePlayer-AllInOne
+>
+> # Nur unverbindliche Bestandsprüfung (ohne Downloads oder Änderungen):
+> powershell -ExecutionPolicy Bypass -File setup-and-build.ps1 -Lang de -CheckOnly
+> ```
+
 ---
 
 ## 1. Systemvoraussetzungen

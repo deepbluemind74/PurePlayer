@@ -4,6 +4,19 @@
 
 This guide walks through every step required to compile **`PurePlayer.dll`** from source into **one single standalone 64-bit Windows DLL** (~59.8 MB, **0 external non-Windows DLL dependencies**, **exact 210/210 clean PE exports**).
 
+> **Fastest Option — Interactive All-in-One Setup & Build Wizard (`setup-and-build.ps1`):**
+> Don't want to download tools manually? Run our interactive bilingual wizard (`English` / `Deutsch`). It audits what is already installed, asks for confirmation (`[Y/n]`) before downloading any missing tool or source tree into ONE unified folder (`tools\` + `deps\`), and compiles `PurePlayer.dll` on confirmation:
+> ```powershell
+> # Interactive wizard (English):
+> powershell -ExecutionPolicy Bypass -File setup-and-build.ps1 -Lang en
+>
+> # Into a brand-new self-contained folder:
+> powershell -ExecutionPolicy Bypass -File setup-and-build.ps1 -Lang en -WorkspaceDir D:\PurePlayer-AllInOne
+>
+> # Read-only dependency check (no downloads or changes):
+> powershell -ExecutionPolicy Bypass -File setup-and-build.ps1 -Lang en -CheckOnly
+> ```
+
 ---
 
 ## 1. System Requirements
