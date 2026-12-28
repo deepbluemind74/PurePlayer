@@ -73,10 +73,23 @@ Sie vereint **100 % offizielle `libmpv-2.dll` C-ABI-Export-Parität (`54/54` Exp
 
 > Alle Voraussetzungen, MSYS2-Pakete, Pfade, Parameter und Fehlerbehebung findest du Schritt für Schritt in der **[detaillierten deutschen Kompilier-Anleitung (docs/de/BUILD.md)](docs/de/BUILD.md)** (bzw. **[English Build Guide](docs/BUILD.md)**).
 
+### Option 1: Interaktiver All-in-One Setup- & Build-Assistent (`setup-and-build.ps1`)
+Prüft alle benötigten Tools & Bibliotheken, lädt fehlende Komponenten **erst nach deiner `[J/n]`-Bestätigung bei jedem Schritt** geordnet in **einen gemeinsamen Ordner** (`tools\` + `deps\`) und kompiliert anschließend auf Wunsch direkt `PurePlayer.dll`:
+
 ```powershell
-# Interaktiver All-in-One Setup- & Build-Assistent (prueft, laedt fehlende Tools/Quellen nach Bestaetigung & kompiliert):
+# Interaktiver Assistent (fragt zu Beginn nach Sprache: English / Deutsch):
 powershell -ExecutionPolicy Bypass -File setup-and-build.ps1
 
+# Direkt auf Deutsch in einen eigenständigen All-in-One-Sammelordner:
+powershell -ExecutionPolicy Bypass -File setup-and-build.ps1 -Lang de -WorkspaceDir D:\PurePlayer-AllInOne
+
+# Nur unverbindliche Bestandsprüfung (keine Downloads oder Änderungen):
+powershell -ExecutionPolicy Bypass -File setup-and-build.ps1 -Lang de -CheckOnly
+```
+
+### Option 2: Direkte Build-Befehle (`build.ps1`)
+
+```powershell
 # Release-Build -> erzeugt build\PurePlayer.dll (~59,8 MB, 210 Exporte, 0 externe DLLs)
 powershell -ExecutionPolicy Bypass -File build.ps1
 

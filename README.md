@@ -58,9 +58,11 @@ It combines **100% official `libmpv-2.dll` C-ABI export parity (`54/54` exports,
 
 ```text
 PurePlayer/
-├── README.md                    # Project overview, build guide, quickstart & licenses
+├── README.md                    # English project overview, build guide, quickstart & licenses
+├── README.de.md                 # German project overview (Deutsche Übersicht)
 ├── LICENSE                      # GNU General Public License v3.0 (GPL-3.0-or-later)
 ├── THIRD_PARTY_LICENSES.md      # Complete third-party license table & compliance notices
+├── setup-and-build.ps1          # Interactive bilingual (EN/DE) all-in-one setup & build wizard
 ├── build.ps1                    # Automated Windows x64 build & zero-dependency audit script
 ├── src/
 │   ├── pureplayer.asm           # FASM 1.73.35 x64 entry point (MS64 COFF)
@@ -85,10 +87,12 @@ PurePlayer/
 │   ├── PurePlayer.h             # C / C++ header (all 210 exports)
 │   └── PurePlayer.pbi           # PureBasic 6.50 x64 module
 └── docs/
+    ├── BUILD.md                 # Detailed English step-by-step build guide
     ├── README.md                # Full English architecture & build guide
     ├── API-Reference.md         # Complete English API reference (210 exports)
     ├── Usage-Examples.md        # English code examples (PureBasic, C/C++, FASM, Lua, JS, C-Plugin)
     └── de/                      # Complete German documentation
+        ├── BUILD.md             # Detailed German step-by-step build guide
         ├── README.md
         ├── API-Referenz.md
         └── Anwendung-Beispiele.md
@@ -134,12 +138,23 @@ PurePlayer/
    - `rubberband/` (Rubber Band Library v4.0 source tree with `single/RubberBandSingle.cpp`)
    - `D:\Assembler\lua-5.5.1\src` (Lua 5.5.1 C sources)
 
-### Build Commands
+### Option 1: Interactive All-in-One Setup & Build Wizard (`setup-and-build.ps1`)
+Checks all required tools & libraries, downloads any missing components into **one unified folder** (`tools\` + `deps\`) **only after your `[Y/n]` confirmation at every step**, and compiles `PurePlayer.dll`:
 
 ```powershell
-# Interactive all-in-one setup & build wizard (checks, downloads missing tools/sources with confirmation & compiles):
+# Interactive wizard (prompts for language: English / Deutsch):
 powershell -ExecutionPolicy Bypass -File setup-and-build.ps1
 
+# Directly in English into a self-contained folder:
+powershell -ExecutionPolicy Bypass -File setup-and-build.ps1 -Lang en -WorkspaceDir D:\PurePlayer-AllInOne
+
+# Read-only dependency audit (makes no changes):
+powershell -ExecutionPolicy Bypass -File setup-and-build.ps1 -Lang en -CheckOnly
+```
+
+### Option 2: Direct Build Commands (`build.ps1`)
+
+```powershell
 # Release build -> produces build\PurePlayer.dll (~59.8 MB, 210 exports, 0 external DLLs)
 powershell -ExecutionPolicy Bypass -File build.ps1
 
