@@ -1,5 +1,7 @@
 # PurePlayer.dll
 
+> **Language:** **English** | [Deutsch](README.de.md)
+
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D6.svg)](#)
 [![Core](https://img.shields.io/badge/core-FASM%201.73.35%20x64-orange.svg)](#architecture)
 [![libmpv ABI](https://img.shields.io/badge/libmpv%20ABI-54%2F54%20(API%202.7)-brightgreen.svg)](#libmpv-2dll-drop-in-parity)
@@ -96,6 +98,8 @@ PurePlayer/
 
 ## Documentation
 
+- **Detailed Build Guide (Step-by-Step)**:
+  - **[Build Guide (English)](docs/BUILD.md)** | **[Kompilier-Anleitung (Deutsch)](docs/de/BUILD.md)**
 - **English Documentation**:
   - [Architecture & Build Guide](docs/README.md)
   - [Complete API Reference (210 Exports)](docs/API-Reference.md)
@@ -108,6 +112,8 @@ PurePlayer/
 ---
 
 ## Building from Source (Windows x64)
+
+> For full step-by-step instructions (MSYS2 UCRT64 setup, FASM/NASM/Lua/FFmpeg/RubberBand paths, build flags, verification & troubleshooting), see the **[Detailed Build Guide (docs/BUILD.md)](docs/BUILD.md)** (or **[Deutsch: docs/de/BUILD.md](docs/de/BUILD.md)**).
 
 ### Prerequisites
 1. **MSYS2 UCRT64** (`C:\msys64\ucrt64`) with static libraries:
